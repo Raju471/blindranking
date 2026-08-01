@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<title>Blind Ranking — Camera Reel</title>
+<style>
+  :root{
+    --bg:#08090b;
+    --panel:#15171b;
+    --panel-line:#26292f;
+    --ink:#f3f2ee;
+    --ink-dim:#9a9da3;
+    --hot:#ff3366;
+    --volt:#2fe6c6;
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{
+    margin:0; padding:0; width:100%; height:100%;
+    background:var(--bg); color:var(--ink);
+    font-family: -apple-system, "Helvetica Neue", Arial, sans-serif;
+    overflow:hidden; overscroll-behavior:none;
+  }
+  .mono{ font-family:"SF Mono","Menlo","Consolas",monospace; letter-spacing:.04em; }
+
+  #app{ position:fixed; inset:0; width:100%; height:100dvh; background:#000; }
+  #stage{ position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+  #camera{ display:none; }
+
+  /* ---------- top bar ---------- */
+  .topbar{
+    position:absolute; top:0; left:0; right:0;
+    padding: calc(var(--safe-top) + 12px) 12px 10px;
+    display:flex; align-items:center; gap:8px;
+    background:linear-gradient(180deg, rgba(0,0,0,.7), rgba(0,0,0,0));
+    z-index:5;
+  }
+  .cat-select-wrap{
+    flex:1; background:rgba(21,23,27,.72); border:1px solid rgba(255,255,255,.14);
+    border-radius:14px; padding:2px 4px; backdrop-filter: blur(6px);
+  }
+  #categorySelect{
+    width:100%; background:transparent; border:none; color:var(--ink);
+    font-size:14px; font-weight:700; padding:9px 8px; -webkit-appearance:none; appearance:none;
+  }
+  #categorySelect option{ background:#15171b; color:var(--ink); }
+  .icon-btn{
+    width:40px; height:40px; border-radius:12px;
+    border:1px solid rgba(255,255,255,.14); background:rgba(21,23,27,.72);
+    color:var(--ink); font-size:16px; display:flex; align-items:center; justify-content:center;
+    backdrop-filter: blur(6px); flex-shrink:0;
+  }
+  .icon-btn:active{ background:rgba(255,255,255,.18); }
+  .icon-btn:disabled{ opacity:.35; }
+
+  /* ---------- bottom bar ---------- */
+  .bottombar{
+    position:absolute; left:0; right:0; bottom:0;
+    padding: 12px 16px calc(var(--safe-bottom) + 16px);
+    display:flex; align-items:center; justify-content:space-between;
+    background:linear-gradient(0deg, rgba(0,0,0,.78), rgba(0,0,0,0));
+    z-index:5;
+  }
+  .cluster{ display:flex; flex-direction:column; align-items:center; gap:4px; width:60px; }
+  .cluster .label{ font-size:9px; color:var(--ink-dim); }
+  #undoBtn{ width:46px; height:46px; border-radius:50%; font-size:18px; }
+  #recordBtn{
+    width:54px; height:54px; border-radius:50%; border:3px solid #fff; background:var(--hot);
+    display:flex; align-items:center; justify-content:center;
+  }
+  #recordBtn .dot{ width:19px; height:19px; border-radius:5px; background:#fff; }
+  #recordBtn.active .dot{ animation:pulse 1s infinite; }
+  @keyframes pulse{ 50%{ opacity:.35; } }
+  #timer{ font-size:11px; color:var(--hot); min-height:14px; }
+
+  #newRoundBtn{
+    flex:1; margin:0 14px; height:52px; border-radius:26px; border:none;
+    background:var(--volt); color:#03110d; font-size:15px; font-weight:800;
+    display:flex; align-items:center; justify-content:center; gap:8px;
+  }
+  #newRoundBtn:active{ transform:scale(0.98); }
+
+  /* ---------- customize modal ---------- */
+  .modal{ position:absolute; inset:0; z-index:20; background:rgba(4,5,6,.94); backdrop-filter: blur(4px); display:flex; flex-direction:column; }
+  .modal.hidden{ display:none; }
+  .modal-head{ padding: calc(var(--safe-top) + 16px) 18px 12px; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--panel-line); }
+  .modal-head h2{ margin:0; font-size:19px; font-weight:900; }
+  .modal-body{ flex:1; overflow-y:auto; padding:14px 18px calc(var(--safe-bottom) + 24px); }
+  .field-row{ margin-bottom:16px; }
+  .field-row label{ display:block; font-size:11px; color:var(--ink-dim); margin-bottom:6px; text-transform:uppercase; letter-spacing:.06em; }
+  .field-row select, .field-row input[type=text]{ width:100%; padding:11px 12px; border-radius:10px; background:var(--panel); border:1px solid var(--panel-line); color:var(--ink); font-size:15px; }
+  .newcat-row{ display:flex; gap:8px; }
+  .newcat-row input{ flex:1; }
+  .btn{ padding:11px 16px; border-radius:10px; border:none; background:var(--volt); color:#03110d; font-weight:700; font-size:14px; }
+  .btn.secondary{ background:var(--panel); color:var(--ink); border:1px solid var(--panel-line); }
+  .btn.danger{ background:var(--hot); color:#fff; }
+  .btn.block{ width:100%; }
+  .item-list{ display:flex; flex-direction:column; gap:8px; margin-top:6px; }
+  .item-row{ display:flex; align-items:center; gap:10px; background:var(--panel); border:1px solid var(--panel-line); border-radius:12px; padding:8px 10px; }
+  .item-thumb{ width:38px; height:38px; border-radius:8px; background:#0c0d0f; background-size:cover; background-position:center; display:flex; align-items:center; justify-content:center; font-size:10px; color:var(--ink-dim); flex-shrink:0; overflow:hidden; border:1px solid var(--panel-line); }
+  .item-label{ flex:1; font-size:14px; }
+  .item-row .icon-btn{ width:34px; height:34px; border-radius:9px; font-size:14px; }
+  .add-item-row{ display:flex; gap:8px; margin-top:10px; }
+  .add-item-row input[type=text]{ flex:1; }
+  ::-webkit-scrollbar{ width:0; height:0; }
+  .close-x{ font-size:20px; background:none; border:none; color:var(--ink); width:36px; height:36px; }
+  .hint{ font-size:12px; color:var(--ink-dim); line-height:1.5; margin-top:4px; }
+
+  /* toast */
+  #toast{
+    position:absolute; left:50%; bottom:120px; transform:translateX(-50%) translateY(20px);
+    background:rgba(21,23,27,.92); border:1px solid var(--panel-line); color:var(--ink);
+    padding:10px 18px; border-radius:12px; font-size:13px; opacity:0; pointer-events:none;
+    transition:opacity .25s, transform .25s; z-index:8;
+  }
+  #toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <video id="camera" playsinline autoplay muted></video>
+  <canvas id="stage"></canvas>
+  <div id="toast" class="mono"></div>
+
+  <div class="topbar">
+    <div class="cat-select-wrap"><select id="categorySelect"></select></div>
+    <button class="icon-btn" id="flipCam" title="Switch camera">⟲</button>
+    <button class="icon-btn" id="customizeBtn" title="Customize">✎</button>
+    <button class="icon-btn" id="downloadBtn" title="Save last recording" disabled>⬇</button>
+  </div>
+
+  <div class="bottombar">
+    <div class="cluster">
+      <button class="icon-btn" id="undoBtn" title="Undo last placement">↺</button>
+      <div class="label">UNDO</div>
+    </div>
+
+    <button id="newRoundBtn">🔀 New Round</button>
+
+    <div class="cluster">
+      <button id="recordBtn" title="Record"><div class="dot"></div></button>
+      <div class="label mono" id="timer">00:00</div>
+    </div>
+  </div>
+
+  <!-- Customize Modal -->
+  <div class="modal hidden" id="customizeModal">
+    <div class="modal-head">
+      <h2>Customize</h2>
+      <button class="close-x" id="closeModal">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field-row">
+        <label>Editing category</label>
+        <select id="editCategorySelect"></select>
+      </div>
+
+      <div class="field-row">
+        <label>Add new category</label>
+        <div class="newcat-row">
+          <input type="text" id="newCatName" placeholder="e.g. Startup Founders">
+          <button class="btn" id="addCatBtn">Add</button>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <label>Items to rank (add a photo for each)</label>
+        <div class="item-list" id="itemList"></div>
+        <div class="add-item-row">
+          <input type="text" id="newItemName" placeholder="Item name">
+          <label class="btn secondary" style="cursor:pointer;">
+            🖼️
+            <input type="file" id="newItemImage" accept="image/*" style="display:none;">
+          </label>
+          <button class="btn" id="addItemBtn">Add</button>
+        </div>
+        <div class="hint" id="newItemImgHint"></div>
+      </div>
+
+      <button class="btn danger block" id="deleteCatBtn" style="margin-top:8px;">Delete this category</button>
+
+      <p class="hint">Each round randomly draws up to 10 items from this category to rank. Add more than 10 and you'll get a fresh mix every round. Custom items/images last only for this session — refreshing resets to the defaults.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ---------------------------------------------------------
+     1. DEFAULT DATA
+  --------------------------------------------------------- */
+  function mk(names){ return names.map(n => ({ label:n, img:null })); }
+
+  const categories = {
+    "Blind Ranking Indian Foods": mk(["Butter Chicken","Masala Dosa","Chole Bhature","Biryani","Pav Bhaji","Rajma Chawal","Pani Puri","Samosa","Rasgulla","Vada Pav"]),
+    "Superheroes": mk(["Spider-Man","Iron Man","Batman","Superman","Thor","Wonder Woman","Hulk","Black Panther","Wolverine","Doctor Strange"]),
+    "Cricket Players": mk(["Virat Kohli","Rohit Sharma","MS Dhoni","Sachin Tendulkar","Jasprit Bumrah","Babar Azam","Steve Smith","Kane Williamson","Ben Stokes","Joe Root"]),
+    "Bollywood Actors": mk(["Shah Rukh Khan","Salman Khan","Aamir Khan","Ranbir Kapoor","Deepika Padukone","Alia Bhatt","Ranveer Singh","Priyanka Chopra","Hrithik Roshan","Kareena Kapoor"]),
+    "Anime Characters": mk(["Naruto","Luffy","Goku","Levi Ackerman","Itachi","Light Yagami","Saitama","Tanjiro","Eren Yeager","Gojo Satoru"]),
+    "Countries": mk(["India","USA","Japan","Brazil","France","Germany","Australia","South Korea","Canada","Italy"]),
+    "AI Tools": mk(["ChatGPT","Claude","Midjourney","Gemini","Perplexity","GitHub Copilot","Runway","ElevenLabs","Notion AI","Sora"]),
+    "Business Ideas": mk(["Cloud Kitchen","Dropshipping Store","SaaS Tool","YouTube Channel","Handmade Crafts","Tutoring Service","Fitness App","Subscription Box","Consulting Agency","Print-on-Demand"]),
+    "Movies": mk(["Inception","Interstellar","The Dark Knight","Pulp Fiction","3 Idiots","Dangal","Parasite","Avengers: Endgame","The Matrix","La La Land"])
+  };
+
+  let currentCategory = "Blind Ranking Indian Foods";
+
+  /* ---------------------------------------------------------
+     2. DOM refs
+  --------------------------------------------------------- */
+  const video = document.getElementById('camera');
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d');
+  const categorySelect = document.getElementById('categorySelect');
+  const editCategorySelect = document.getElementById('editCategorySelect');
+  const flipCamBtn = document.getElementById('flipCam');
+  const customizeBtn = document.getElementById('customizeBtn');
+  const closeModalBtn = document.getElementById('closeModal');
+  const modal = document.getElementById('customizeModal');
+  const itemList = document.getElementById('itemList');
+  const newItemName = document.getElementById('newItemName');
+  const newItemImage = document.getElementById('newItemImage');
+  const newItemImgHint = document.getElementById('newItemImgHint');
+  const addItemBtn = document.getElementById('addItemBtn');
+  const newCatName = document.getElementById('newCatName');
+  const addCatBtn = document.getElementById('addCatBtn');
+  const deleteCatBtn = document.getElementById('deleteCatBtn');
+  const newRoundBtn = document.getElementById('newRoundBtn');
+  const undoBtn = document.getElementById('undoBtn');
+  const recordBtn = document.getElementById('recordBtn');
+  const downloadBtn = document.getElementById('downloadBtn');
+  const timerEl = document.getElementById('timer');
+  const toast = document.getElementById('toast');
+
+  let pendingImageData = null;
+
+  function showToast(msg){
+    toast.textContent = msg;
+    toast.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(()=> toast.classList.remove('show'), 1600);
+  }
+
+  /* ---------------------------------------------------------
+     3. Category selects
+  --------------------------------------------------------- */
+  function escapeHtml(s){
+    return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function refreshCategoryDropdowns(){
+    const names = Object.keys(categories);
+    [categorySelect, editCategorySelect].forEach(sel=>{
+      const prev = sel.value;
+      sel.innerHTML = names.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
+      if(names.includes(prev)) sel.value = prev;
+    });
+    if(!names.includes(currentCategory)) currentCategory = names[0];
+    categorySelect.value = currentCategory;
+    editCategorySelect.value = currentCategory;
+  }
+
+  categorySelect.addEventListener('change', ()=>{
+    currentCategory = categorySelect.value;
+    editCategorySelect.value = currentCategory;
+    startNewRound();
+    renderItemEditor();
+  });
+  editCategorySelect.addEventListener('change', renderItemEditor);
+
+  refreshCategoryDropdowns();
+
+  /* ---------------------------------------------------------
+     4. Item editor (modal)
+  --------------------------------------------------------- */
+  function renderItemEditor(){
+    const cat = editCategorySelect.value;
+    const items = categories[cat] || [];
+    itemList.innerHTML = items.map((it, idx)=>{
+      const bg = it.img ? `style="background-image:url(${it.img})"` : '';
+      return `
+        <div class="item-row">
+          <div class="item-thumb" ${bg}>${it.img ? '' : '📷'}</div>
+          <div class="item-label">${escapeHtml(it.label)}</div>
+          <button class="icon-btn" data-del="${idx}">🗑</button>
+        </div>`;
+    }).join('') || '<p class="hint">No items yet — add one below.</p>';
+
+    itemList.querySelectorAll('[data-del]').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        const idx = parseInt(btn.getAttribute('data-del'),10);
+        categories[cat].splice(idx,1);
+        renderItemEditor();
+        if(cat === currentCategory) startNewRound();
+      });
+    });
+  }
+
+  newItemImage.addEventListener('change', (e)=>{
+    const f = e.target.files[0];
+    if(!f) return;
+    const reader = new FileReader();
+    reader.onload = ()=>{
+      pendingImageData = reader.result;
+      newItemImgHint.textContent = "Image attached ✓ — will apply to the next item you add.";
+    };
+    reader.readAsDataURL(f);
+  });
+
+  addItemBtn.addEventListener('click', ()=>{
+    const cat = editCategorySelect.value;
+    const label = newItemName.value.trim();
+    if(!label) return;
+    if(!categories[cat]) categories[cat] = [];
+    categories[cat].push({ label, img: pendingImageData });
+    pendingImageData = null;
+    newItemName.value = '';
+    newItemImage.value = '';
+    newItemImgHint.textContent = '';
+    renderItemEditor();
+    if(cat === currentCategory) startNewRound();
+  });
+
+  addCatBtn.addEventListener('click', ()=>{
+    const name = newCatName.value.trim();
+    if(!name || categories[name]) return;
+    categories[name] = [];
+    newCatName.value = '';
+    refreshCategoryDropdowns();
+    editCategorySelect.value = name;
+    renderItemEditor();
+  });
+
+  deleteCatBtn.addEventListener('click', ()=>{
+    const names = Object.keys(categories);
+    if(names.length <= 1) return;
+    const cat = editCategorySelect.value;
+    delete categories[cat];
+    if(currentCategory === cat){
+      currentCategory = Object.keys(categories)[0];
+      startNewRound();
+    }
+    refreshCategoryDropdowns();
+    renderItemEditor();
+  });
+
+  customizeBtn.addEventListener('click', ()=>{
+    editCategorySelect.value = currentCategory;
+    renderItemEditor();
+    modal.classList.remove('hidden');
+  });
+  closeModalBtn.addEventListener('click', ()=> modal.classList.add('hidden'));
+
+  /* ---------------------------------------------------------
+     5. Camera
+  --------------------------------------------------------- */
+  let currentFacing = 'user';
+  let camStream = null;
+
+  async function startCamera(facing){
+    if(camStream) camStream.getTracks().forEach(t=>t.stop());
+    try{
+      camStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: facing, width:{ideal:720}, height:{ideal:1280} },
+        audio: true
+      });
+    }catch(err){
+      try{
+        camStream = await navigator.mediaDevices.getUserMedia({ video:true, audio:true });
+      }catch(err2){
+        alert("Camera access failed: " + err2.message + "\nOpen this page over HTTPS (or localhost) and allow camera permission.");
+        return;
+      }
+    }
+    video.srcObject = camStream;
+    await video.play().catch(()=>{});
+  }
+
+  flipCamBtn.addEventListener('click', ()=>{
+    currentFacing = currentFacing === 'user' ? 'environment' : 'user';
+    startCamera(currentFacing);
+  });
+
+  /* ---------------------------------------------------------
+     6. Canvas sizing
+  --------------------------------------------------------- */
+  let dpr = 1;
+  function resizeCanvas(){
+    dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const w = window.innerWidth, h = window.innerHeight;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+  }
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+
+  /* ---------------------------------------------------------
+     7. Ranking state
+  --------------------------------------------------------- */
+  let RANK_COUNT = 10;
+  let deck = [];         // items still waiting to be shown
+  let ranks = [];         // slot -> item or null
+  let history = [];       // {rankIndex, item} for undo
+  let currentItem = null; // item currently "up next"
+  let appearTime = 0;     // for pop animation
+
+  function currentItems(){
+    return categories[currentCategory] || [];
+  }
+
+  function shuffled(arr){
+    const a = [...arr];
+    for(let i=a.length-1;i>0;i--){
+      const j = Math.floor(Math.random()*(i+1));
+      [a[i],a[j]] = [a[j],a[i]];
+    }
+    return a;
+  }
+
+  function startNewRound(){
+    const items = currentItems();
+    const n = Math.max(1, Math.min(items.length, 10));
+    RANK_COUNT = items.length ? n : 0;
+    deck = items.length ? shuffled(items).slice(0, n) : [];
+    ranks = new Array(RANK_COUNT).fill(null);
+    history = [];
+    currentItem = deck.length ? deck.shift() : null;
+    appearTime = performance.now();
+  }
+
+  newRoundBtn.addEventListener('click', ()=>{
+    startNewRound();
+    showToast('New round shuffled');
+  });
+
+  function assign(rankIndex){
+    if(!currentItem) return;
+    if(rankIndex < 0 || rankIndex >= ranks.length) return;
+    if(ranks[rankIndex]) return; // already filled
+    ranks[rankIndex] = currentItem;
+    history.push({ rankIndex, item: currentItem });
+    currentItem = deck.length ? deck.shift() : null;
+    appearTime = performance.now();
+    if(!currentItem){
+      showToast('All ranked! Tap New Round to go again');
+    }
+  }
+
+  undoBtn.addEventListener('click', ()=>{
+    if(history.length === 0) return;
+    const last = history.pop();
+    ranks[last.rankIndex] = null;
+    if(currentItem) deck.unshift(currentItem);
+    currentItem = last.item;
+    appearTime = performance.now();
+  });
+
+  /* ---------------------------------------------------------
+     8. Drawing helpers
+  --------------------------------------------------------- */
+  function roundRect(c,x,y,w,h,r){
+    c.beginPath();
+    c.moveTo(x+r,y);
+    c.arcTo(x+w,y,x+w,y+h,r);
+    c.arcTo(x+w,y+h,x,y+h,r);
+    c.arcTo(x,y+h,x,y,r);
+    c.arcTo(x,y,x+w,y,r);
+    c.closePath();
+  }
+  const imgCache = {};
+  function getImg(src){
+    if(!src) return null;
+    if(imgCache[src]) return imgCache[src];
+    const im = new Image();
+    im.src = src;
+    imgCache[src] = im;
+    return im;
+  }
+  function drawImageCover(c, im, x,y,w,h){
+    const iw=im.naturalWidth, ih=im.naturalHeight;
+    const ar = iw/ih, tar = w/h;
+    let sx,sy,sw,sh;
+    if(ar>tar){ sh=ih; sw=ih*tar; sx=(iw-sw)/2; sy=0; } else { sw=iw; sh=iw/tar; sx=0; sy=(ih-sh)/2; }
+    c.drawImage(im, sx,sy,sw,sh, x,y,w,h);
+  }
+
+  function drawCameraFrame(){
+    const cw = canvas.width, ch = canvas.height;
+    const vw = video.videoWidth, vh = video.videoHeight;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0,0,cw,ch);
+    if(!vw || !vh) return;
+    const canvasAR = cw/ch, videoAR = vw/vh;
+    let sx,sy,sw,sh;
+    if(videoAR > canvasAR){ sh=vh; sw=vh*canvasAR; sx=(vw-sw)/2; sy=0; }
+    else { sw=vw; sh=vw/canvasAR; sx=0; sy=(vh-sh)/2; }
+    ctx.save();
+    if(currentFacing === 'user'){ ctx.translate(cw,0); ctx.scale(-1,1); }
+    ctx.drawImage(video, sx,sy,sw,sh, 0,0,cw,ch);
+    ctx.restore();
+  }
+
+  /* ---- layout geometry (shared by drawing + hit-testing) ---- */
+  function layout(){
+    const cw = canvas.width, ch = canvas.height;
+    const scale = ch/1280;
+    const topPad = 170*scale, bottomPad = 175*scale;
+    const marginRight = 14*scale;
+    const gap = 9*scale;
+    const n = Math.max(RANK_COUNT,1);
+    const availH = ch - topPad - bottomPad;
+    const slotH = Math.min(80*scale, (availH - (n-1)*gap) / n);
+    const slotW = slotH;
+    const totalH = n*slotH + (n-1)*gap;
+    const stripStartY = topPad + (availH-totalH)/2;
+    const slotX = cw - marginRight - slotW;
+
+    const slots = [];
+    for(let i=0;i<n;i++){
+      slots.push({ rank:i, x:slotX, y: stripStartY + i*(slotH+gap), w:slotW, h:slotH });
+    }
+
+    const cardW = Math.min(cw - slotW - marginRight*3, 480*scale);
+    const cardH = cardW;
+    const cardX = marginRight*1.2 + (cw - slotW - marginRight*3 - cardW)/2;
+    const cardY = topPad + 6*scale;
+
+    return { cw, ch, scale, slots, card:{x:cardX,y:cardY,w:cardW,h:cardH} };
+  }
+
+  function easeOutBack(t){
+    const c1=1.70158, c3=c1+1;
+    return 1 + c3*Math.pow(t-1,3) + c1*Math.pow(t-1,2);
+  }
+
+  function drawSlots(L){
+    const { scale } = L;
+    L.slots.forEach(s=>{
+      const item = ranks[s.rank];
+      ctx.save();
+      roundRect(ctx, s.x, s.y, s.w, s.h, 12*scale);
+      ctx.fillStyle = item ? 'rgba(21,23,27,0.92)' : 'rgba(21,23,27,0.55)';
+      ctx.fill();
+      ctx.lineWidth = 2*scale;
+      ctx.strokeStyle = item ? 'rgba(47,230,198,0.9)' : 'rgba(255,255,255,0.25)';
+      ctx.stroke();
+
+      if(item){
+        const pad = 4*scale;
+        ctx.save();
+        roundRect(ctx, s.x+pad, s.y+pad, s.w-pad*2, s.h-pad*2, 9*scale);
+        ctx.clip();
+        const im = getImg(item.img);
+        if(im && im.complete && im.naturalWidth){
+          drawImageCover(ctx, im, s.x+pad, s.y+pad, s.w-pad*2, s.h-pad*2);
+        } else {
+          ctx.fillStyle = '#22252b';
+          ctx.fillRect(s.x+pad, s.y+pad, s.w-pad*2, s.h-pad*2);
+          ctx.fillStyle = 'rgba(243,242,238,0.85)';
+          ctx.font = `700 ${11*scale}px sans-serif`;
+          ctx.textAlign = 'center'; ctx.textBaseline='middle';
+          let label = item.label;
+          const maxW = s.w - pad*3;
+          while(ctx.measureText(label).width > maxW && label.length>3) label = label.slice(0,-2);
+          ctx.fillText(label, s.x + s.w/2, s.y + s.h/2);
+        }
+        ctx.restore();
+      }
+
+      // rank number badge
+      const badgeR = 12*scale;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, badgeR, 0, Math.PI*2);
+      ctx.fillStyle = '#0b0c0e';
+      ctx.fill();
+      ctx.lineWidth = 1.5*scale;
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = `900 ${12*scale}px "Arial Black", Arial, sans-serif`;
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillText(String(s.rank+1), s.x, s.y+1*scale);
+
+      ctx.restore();
+    });
+  }
+
+  function drawCurrentCard(L, now){
+    const { card, scale } = L;
+    const t = Math.min(1, (now - appearTime) / 380);
+    const pop = easeOutBack(t);
+
+    ctx.save();
+    ctx.translate(card.x + card.w/2, card.y + card.h/2);
+    ctx.scale(Math.max(0.05,pop), Math.max(0.05,pop));
+    ctx.translate(-(card.x + card.w/2), -(card.y + card.h/2));
+
+    // scrim behind card for legibility
+    ctx.fillStyle = 'rgba(0,0,0,0.0)';
+
+    roundRect(ctx, card.x, card.y, card.w, card.h, 22*scale);
+    ctx.fillStyle = 'rgba(15,16,19,0.85)';
+    ctx.fill();
+    const grad = ctx.createLinearGradient(card.x,card.y,card.x+card.w,card.y+card.h);
+    grad.addColorStop(0,'#ff3366'); grad.addColorStop(1,'#2fe6c6');
+    ctx.lineWidth = 4*scale;
+    ctx.strokeStyle = grad;
+    ctx.stroke();
+
+    if(currentItem){
+      const pad = 10*scale;
+      const imgH = card.h*0.72;
+      ctx.save();
+      roundRect(ctx, card.x+pad, card.y+pad, card.w-pad*2, imgH, 16*scale);
+      ctx.clip();
+      const im = getImg(currentItem.img);
+      if(im && im.complete && im.naturalWidth){
+        drawImageCover(ctx, im, card.x+pad, card.y+pad, card.w-pad*2, imgH);
+      } else {
+        ctx.fillStyle = '#1d2026';
+        ctx.fillRect(card.x+pad, card.y+pad, card.w-pad*2, imgH);
+      }
+      ctx.restore();
+
+      ctx.fillStyle = '#f3f2ee';
+      ctx.font = `900 ${24*scale}px "Arial Black", Arial, sans-serif`;
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      let label = currentItem.label;
+      const maxW = card.w - pad*2;
+      while(ctx.measureText(label).width > maxW && label.length>3) label = label.slice(0,-2);
+      ctx.fillText(label, card.x+card.w/2, card.y + imgH + pad + (card.h-imgH-pad*2)/2);
+    } else {
+      ctx.fillStyle = 'rgba(243,242,238,0.9)';
+      ctx.font = `900 ${22*scale}px "Arial Black", Arial, sans-serif`;
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillText(RANK_COUNT ? 'All ranked! 🎉' : 'Add items to begin', card.x+card.w/2, card.y+card.h/2);
+    }
+    ctx.restore();
+  }
+
+  function drawHeader(L){
+    const { scale } = L;
+    const ranked = ranks.filter(Boolean).length;
+    ctx.save();
+    ctx.font = `700 ${13*scale}px sans-serif`;
+    ctx.fillStyle = 'rgba(243,242,238,0.6)';
+    ctx.textAlign = 'left';
+    ctx.fillText(currentCategory.toUpperCase(), L.card.x, L.card.y - 14*scale);
+    ctx.textAlign = 'right';
+    ctx.fillText(`${ranked}/${RANK_COUNT} ranked`, L.slots.length ? L.slots[0].x + L.slots[0].w : L.card.x+L.card.w, L.card.y - 14*scale);
+    ctx.restore();
+  }
+
+  /* ---------------------------------------------------------
+     9. Main render loop
+  --------------------------------------------------------- */
+  function loop(now){
+    drawCameraFrame();
+    const L = layout();
+    drawSlots(L);
+    drawCurrentCard(L, now);
+    drawHeader(L);
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  /* ---------------------------------------------------------
+     10. Tap handling
+  --------------------------------------------------------- */
+  canvas.addEventListener('pointerdown', (e)=>{
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * dpr;
+    const y = (e.clientY - rect.top) * dpr;
+    const L = layout();
+    for(const s of L.slots){
+      if(x>=s.x && x<=s.x+s.w && y>=s.y && y<=s.y+s.h){
+        assign(s.rank);
+        break;
+      }
+    }
+  });
+
+  /* ---------------------------------------------------------
+     11. Recording
+  --------------------------------------------------------- */
+  let mediaRecorder = null;
+  let recordedChunks = [];
+  let recording = false;
+  let recTimerInt = null;
+  let recSeconds = 0;
+  let lastBlobUrl = null;
+
+  function pickMimeType(){
+    const candidates = ['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+    for(const c of candidates){
+      if(window.MediaRecorder && MediaRecorder.isTypeSupported(c)) return c;
+    }
+    return '';
+  }
+  function updateTimerDisplay(){
+    const m = String(Math.floor(recSeconds/60)).padStart(2,'0');
+    const s = String(recSeconds%60).padStart(2,'0');
+    timerEl.textContent = `${m}:${s}`;
+  }
+
+  recordBtn.addEventListener('click', ()=>{ recording ? stopRecording() : startRecording(); });
+
+  function startRecording(){
+    const canvasStream = canvas.captureStream(30);
+    const audioTracks = camStream ? camStream.getAudioTracks() : [];
+    const combined = new MediaStream([...canvasStream.getVideoTracks(), ...audioTracks]);
+    const mimeType = pickMimeType();
+    try{
+      mediaRecorder = new MediaRecorder(combined, mimeType ? {mimeType} : undefined);
+    }catch(e){
+      alert("Recording isn't supported in this browser.");
+      return;
+    }
+    recordedChunks = [];
+    mediaRecorder.ondataavailable = (e)=>{ if(e.data && e.data.size>0) recordedChunks.push(e.data); };
+    mediaRecorder.onstop = ()=>{
+      const blob = new Blob(recordedChunks, { type: mimeType || 'video/webm' });
+      if(lastBlobUrl) URL.revokeObjectURL(lastBlobUrl);
+      lastBlobUrl = URL.createObjectURL(blob);
+      downloadBtn.disabled = false;
+      triggerDownload(lastBlobUrl);
+    };
+    mediaRecorder.start();
+    recording = true;
+    recSeconds = 0;
+    updateTimerDisplay();
+    recTimerInt = setInterval(()=>{ recSeconds++; updateTimerDisplay(); }, 1000);
+    recordBtn.classList.add('active');
+  }
+  function stopRecording(){
+    if(mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+    recording = false;
+    recordBtn.classList.remove('active');
+    clearInterval(recTimerInt);
+  }
+  function triggerDownload(url){
+    const a = document.createElement('a');
+    const stamp = new Date().toISOString().replace(/[:.]/g,'-');
+    a.href = url;
+    a.download = `blind-ranking-${currentCategory.replace(/\s+/g,'_')}-${stamp}.webm`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+  downloadBtn.addEventListener('click', ()=>{ if(lastBlobUrl) triggerDownload(lastBlobUrl); });
+
+  /* ---------------------------------------------------------
+     12. Boot
+  --------------------------------------------------------- */
+  renderItemEditor();
+  startNewRound();
+  startCamera(currentFacing);
+
+})();
+</script>
+</body>
+</html>
